@@ -80,7 +80,7 @@ docker compose logs -f mysql         # 看初始化脚本有没有报错
 
 1. 建库 `computer_biz`；
 2. 建用户 `computer_biz`，密码取 `.env` 的 `DB_PASSWORD`（默认 `123456`）；
-3. 执行 `computer-biz-service/db/schema.sql` 建表（通过 `docker/mysql/init/10-schema.sql` 包一层 `USE`）。
+3. 建表由应用启动时的 Flyway 完成，容器不再执行建表脚本。
 
 让 Java 连这个容器：
 
@@ -121,8 +121,8 @@ docker compose down -v                  # ⚠️ 连 Qdrant 和 MySQL 的数据�
   SQLite（`crawler_state/`）和文件锁在跨文件系统的挂载上语义不可靠。
   应用的数据目录仍然留在宿主机，因为应用本身就在宿主机跑。
 - **Qdrant 镜像固定到 `v1.19.0`**，和现有容器一致，避免 `latest` 某天悄悄升级。
-- **schema 只有一份**。容器通过 `SOURCE` 复用 `computer-biz-service/db/schema.sql`；
-  已经初始化过的卷不会重跑，改表要手动 `ALTER`，或删卷重建（会丢数据）。
+- **schema 只有一份**：`computer-biz-service/src/main/resources/db/migration/`，由 Flyway 执行；
+  容器初始化脚本只建库和账号。
 - **MySQL 端口默认 3307**。想让容器顶替本机 MySQL 时，把 `MYSQL_HOST_PORT` 改成 3306
   并停掉本机服务即可，但两边的数据不会自动迁移。
 

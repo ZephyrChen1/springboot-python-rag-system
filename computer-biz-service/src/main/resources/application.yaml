@@ -19,6 +19,18 @@ spring:
       # 结果是前端先超时、你却在日志里什么都看不到。本机 MySQL 给 3 秒绰绰有余
       connection-timeout: 3000
 
+  flyway:
+    # 表结构版本管理：启动时扫 classpath:db/migration 下的 V*.sql，按版本号执行没跑过的，
+    # 执行记录写在 flyway_schema_history 表里。换机器 / 重建容器 / 同事拉代码，结果一致。
+    enabled: true
+    locations: classpath:db/migration
+    # ★ 已有数据的库：第一次接入时把「现状」记为 baseline（版本 1），
+    #   于是 V1__init.sql 不会被重跑，从 V2 开始执行；空库则从 V1 正常建。
+    baseline-on-migrate: true
+    baseline-version: 1
+    # 脚本执行过就不要再改内容（Flyway 会比对校验和），改表请新增 V4__xxx.sql
+    validate-on-migrate: true
+
 mybatis-plus:
   configuration:
     # 映射（数据库 file_name → JAVA fileName）
@@ -38,6 +50,19 @@ rag:
   # 留空 = 该接口关闭（返回 503）。Python 侧对应 AGENT_BIZ_QUERY_KEY，两边必须一致。
   # ★ 不要下发到前端；生产环境请用环境变量覆盖。
   internal-query-key: ${AGENT_BIZ_QUERY_KEY:}
+
+ticket:
+  # 工单 SLA（首次响应时限）。演示环境改成 PT1M / PT3M / PT10M 才能看到超时。
+  sla:
+    p1: PT2H
+    p2: PT8H
+    p3: PT24H
+  # RESOLVED 之后多久没有新消息就自动关闭
+  auto-close-after: P7D
+  # 关闭后允许重开的窗口
+  reopen-window: P7D
+  # 重开次数上限
+  reopen-limit: 1
 
 logging:
   level:

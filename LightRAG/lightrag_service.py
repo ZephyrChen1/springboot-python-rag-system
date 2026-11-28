@@ -12,7 +12,7 @@ import queue
 
 #没有结果时的展示消息
 _QUERY_NONE_MSG = (
-    "LLM 查询返回空结果（很可能是提示词超过模型上下文上限，服务端日志里有 "
+    "LLM 查询返回空结果（很可能是提示词超过模型上下文上限，服务端日志里有）"
     "'maximum context length' 报错）。建议：降低 LIGHTRAG_TOP_K、截断会话历史"
     "（LIGHTRAG_MAX_HISTORY_TURNS），或把云端 vLLM 的 --max-model-len 调大。"
 )

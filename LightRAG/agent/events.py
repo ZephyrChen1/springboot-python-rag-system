@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import time
 
 import config_data as config
@@ -61,6 +62,21 @@ def tool_result(
         data=data,
         truncated=truncated,
     )
+    # ★ 单独给一份"依据"：只放文件名、体积很小，不会被上面的 2KB 截断规则吃掉。
+    #   下游（Java 工单服务）要靠它展示"这条建议引用了哪些文档"。
+    if isinstance(result.data, dict):
+        names: list[str] = []
+        for chunk in result.data.get("chunks") or []:
+            path = chunk.get("file_path") if isinstance(chunk, dict) else None
+            if not path:
+                continue
+            name = os.path.basename(str(path).replace("\\", "/"))
+            if name and name not in names:
+                names.append(name)
+            if len(names) >= 5:
+                break
+        if names:
+            ev["sources"] = names
     # 由工具执行侧实测的耗时。前端优先用它，避免跨服务时钟偏差。
     if elapsed_ms is not None:
         ev["elapsed_ms"] = max(0, int(elapsed_ms))

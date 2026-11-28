@@ -61,8 +61,7 @@ GRANT ALL PRIVILEGES ON `computer_biz_test`.* TO 'computer_biz'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
-然后建表：把 `db/schema.sql` 全文在 `computer_biz` 跑一遍，在 `computer_biz_test` 再跑一遍
-（`mysql -u root -p computer_biz < db/schema.sql`）。
+建表不用手工执行：应用启动时 Flyway 会自动执行 `src/main/resources/db/migration/` 下的脚本。
 
 不想在本机装 MySQL 时，用仓库根目录的 compose：
 
@@ -221,7 +220,7 @@ UTF-8 汉字跨块截断——详见 `docs/流式问答链路详解.md`。
 
 ## 数据库
 
-五张表（`db/schema.sql`）：
+五张表（`src/main/resources/db/migration/V1__init.sql`）：
 
 | 表 | 写入方 | 形态 |
 |---|---|---|

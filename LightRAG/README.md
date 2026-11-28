@@ -111,7 +111,7 @@ docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
 ### 4. 启动 API 服务
 
 ```bash
-uvicorn rag_api.main:app --host 0.0.0.0 --port 8102 --workers 1
+.venv\Scripts\python.exe -m uvicorn rag_api.main:app --host 0.0.0.0 --port 8102 --workers 1
 ```
 
 > **仍然必须单 worker。** 入库任务状态（`crawler_state/rag_jobs.db`）和 KB 写锁

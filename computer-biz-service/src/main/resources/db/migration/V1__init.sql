@@ -1,19 +1,13 @@
 -- ============================================================================
--- computer-biz-service 落库层建表脚本（MySQL 8.4 LTS / InnoDB / utf8mb4）
+-- V1 · 基线：现有 5 张业务表（Flyway 迁移脚本，勿修改已执行过的版本）
 --
--- 【怎么用】在 Navicat 里对 computer_biz 库整段执行，或 mysql -u root -p computer_biz < schema.sql
--- 【前提】库和应用账号已经建好（见 docs/落库设计说明.md，密码不要写进这个文件）
--- 【幂等】否。这是「空库初始化」脚本：重跑会报「表已存在」，那说明你已经跑过了。
---         改表就改这个文件，再在库上手写一条 ALTER（本轮没有迁移工具）
+-- 本文件由 db/schema.sql 整理而来，内容等价：
+--   user / ingest_task / chat_session / chat_message / chat_step
 --
--- 【设计取舍】都写在列注释里，理由集中在 docs/落库设计说明.md，这里只说三条最容易被改错的：
---   ① 状态列存**大写枚举名字符串**（'DONE'），不是数字。前端用的是对应的小写值（'done'）。
---   ② error 列要清空时只能写空串 ''，**不能写 null** —— MyBatis-Plus 默认不把 null 字段
---      写进 UPDATE 语句，写 null 等于什么都没发生，上一次的报错会永远留着。
---   ③ 时间列不用 TIMESTAMP：TIMESTAMP 每次读写都要过一遍会话时区、还有 2038 问题。
---      DATETIME + Java 的 LocalDateTime 两边都不转换。
+-- 【注意】Flyway 会记录本文件的校验和；执行过一次之后不要再改内容，
+--        需要改表请新增 V4__xxx.sql，否则启动会报 checksum mismatch。
+-- 【前提】库和应用账号已建好（Flyway 只建表，不建库）。
 -- ============================================================================
-
 
 -- ---------------------------------------------------------------- ① 用户
 -- 本轮只有一个演示用户（id=1，由 Java 在启动时自动补写，见 common/PersistenceStartupCheck），
@@ -115,14 +109,6 @@ CREATE TABLE `chat_message` (
 --
 -- ★ 这张表是**旁路观测数据**：写失败不影响问答。真正的完整事件流是 Python 侧的
 --   agent_runs/<run_id>.jsonl（含 data 细节），这里是给 Java/前端用的结构化摘要。
---
--- ★ assistant_id 把轨迹挂到具体的助手消息上。没有它，回放历史时只能按
---   session_id + 时间猜「这条轨迹属于哪次回答」；同一会话连续追问时会挂错。
---   老库升级（已建过 chat_step 的库需要手工执行一次）：
---     ALTER TABLE `chat_step`
---       ADD COLUMN `assistant_id` BIGINT UNSIGNED DEFAULT NULL
---         COMMENT 'chat_message.id（助手行）；beginExchange 落库失败时为 NULL' AFTER `run_id`,
---       ADD KEY `idx_step_assistant` (`assistant_id`, `step_no`, `id`);
 CREATE TABLE `chat_step` (
   `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `run_id`         VARCHAR(64)     NOT NULL              COMMENT '一次 agent run 的 ID（上游 start 事件的 run_id，32 位 hex）',

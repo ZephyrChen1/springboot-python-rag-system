@@ -28,6 +28,13 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, e.getMessage());
     }//固定状态码
 
+    /** 工单业务异常：状态码由异常自己带（404 不泄露存在性 / 409 并发 / 422 非法流转） */
+    @ExceptionHandler(TicketException.class)
+    public ResponseEntity<ApiErrorResp> handleTicket(TicketException e) {
+        log.warn("工单业务异常: status={}, detail={}", e.getStatus(), e.getMessage());
+        return error(e.getStatus(), e.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResp> handleUnexpected(Exception e) {
         // Spring 自带的 web 异常（415/400/405…）本身带着正确的状态码，不能和真正的未知异常一样按 500 处理。

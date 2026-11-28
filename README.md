@@ -1,11 +1,13 @@
-# AI 知识智能体
+# AI 知识智能体 · 客服工单平台
 
 面向企业文档与 AI 前沿进展的知识智能体。文档经解析、切块、实体关系抽取后写入图谱与向量库；问答侧提供两条链路——固定检索问答与 Agent 自主工具循环；另有独立进程持续采集官方 AI 发布，筛选后进入同一知识库。
 
+在知识库之上长出了一层**客服工单业务**：客户提问 → AI 基于知识库作答 → 答不了转人工建单 → 按规则分配 → 客服处理（可采纳 AI 建议）→ 解决 → 沉淀回知识库。AI 在这里不是一个"建议按钮"，而是参与分流、辅助、质量把关三个决策点。
+
 项目由 **四个进程** 组成，分属三个技术栈，依赖方向单向：
 
-- **React 前端** 只认 `/api/rag/*`，负责交互、状态机与增量渲染；
-- **Java BFF** 是中间层，负责协议适配、业务落库、统一错误契约；
+- **React 前端** 只认 `/api/*`，负责交互、状态机与增量渲染；
+- **Java BFF** 是中间层，负责协议适配、业务落库、统一错误契约，以及工单域（状态机、权限、SLA、统计）；
 - **Python RAG 服务** 持有向量库与 LLM，负责入库、检索、问答与 Agent 运行时；
 - **news_ingest** 是独立采集进程，不导入 RAG 服务，只通过 HTTP 把文章交给知识库。
 
@@ -27,7 +29,8 @@ Python RAG 服务 (FastAPI + LightRAG, :8102)  ← LightRAG
 news_ingest（独立进程）── POST /v1/kb/upload ──► Python RAG 服务
 
 MySQL 8.4 (:3306，compose 默认 :3307)  ← 仅 Java BFF 访问
-      用户 / 入库任务 / 会话 / 消息 / Agent 决策轨迹
+      用户 / 入库任务 / 会话 / 消息 / Agent 轨迹
+      客服 / 工单 / 工单消息 / 工单事件 / 知识登记 / 知识候选
 ```
 
 **为什么中间要多一层 Java BFF**（不是多余的中转），它承担四件事：
@@ -68,9 +71,21 @@ Agent 工具：`kb_search`、`kb_status`、`calculator`、`now`，按需启用 `
 - 正文按不可信数据处理，失败一律拒绝入库；
 - 超过 7 天未处理的条目只标记 `filtered_out`，不删行。
 
+### 客服工单（AI 辅助）
+
+完整闭环，13 个工单接口 + 1 个 AI 建议接口：
+
+- **建单幂等**：`clientToken` 唯一索引，连点两次只出一张单；
+- **状态机**：`NEW → ASSIGNED → PROCESSING → RESOLVED → CLOSED`，非法流转 422，并发冲突 409（条件更新 + 影响行数，不是先查再改）；
+- **分配**：本部门在线客服中按负载升序、`last_assigned_at` 升序取一个；负载用 SQL 原子加减；
+- **可见性**：客户只看自己的、客服只看分配给自己的、主管看本部门、管理员全量；不可见一律 404，不泄露存在性；
+- **SLA**：P1/P2/P3 的时限走配置，`@Scheduled` 每分钟扫描超时并记 `OVERDUE` 事件；
+- **审计**：每次状态变更同事务写 `ticket_event`，只追加不改；
+- **AI 建议**：`POST /api/tickets/{no}/suggest` 走 Agent 链路，返回答案 + 引用的知识库文档名；客服采纳后写入 `ticket_message.source=AI_ACCEPTED`。
+
 ### Web 页面
 
-「文档入库」「知识库问答」「Agent 问答」「抓取动态」四个页签，对应四条独立链路。
+「工单工作台」「文档入库」「知识库问答」「Agent 问答」「抓取动态」五个页签。工单页支持切换身份（客户 / 客服 / 主管 / 管理员）观察同一套数据的不同视角。
 
 ## 技术栈
 
@@ -97,9 +112,10 @@ Agent 工具：`kb_search`、`kb_status`、`calculator`、`now`，按需启用 `
 ├── computer-biz-service/         Java BFF
 │   ├── src/main/java/            控制器 / 服务 / 上游客户端
 │   ├── frontend/                 React 前端
-│   ├── db/schema.sql             5 张业务表
+│   ├── src/main/resources/db/migration/  Flyway 建表脚本
 │   └── README.md                 Java 侧详细说明
 ├── docker/                       MySQL 初始化脚本
+├── docs/ticket-platform/         工单域设计：业务规则 / 数据模型 / 接口 / 状态机 / AI 决策点
 ├── docker-compose.yml            Qdrant（默认）+ MySQL（profile）
 ├── .env.example                  compose 变量（MySQL 密码、端口）
 └── README.md
@@ -158,10 +174,10 @@ export DB_PORT=3307                # PowerShell: $env:DB_PORT = "3307"
 ./mvnw spring-boot:run             # Windows: .\mvnw.cmd spring-boot:run
 ```
 
-首次启动前需要建库、建账号并执行 `db/schema.sql`，完整 SQL 见
-[computer-biz-service/README.md](computer-biz-service/README.md#快速开始)。
+首次启动前只需要建库、建账号；**表由 Flyway 在应用启动时自动创建**
+（`src/main/resources/db/migration/`），不需要手工执行 SQL。
 
-使用 compose MySQL 时，`db/schema.sql` 会在数据卷首次初始化时自动执行，无需手工建表。
+使用 compose MySQL 时，容器只负责建库和账号，建表同样交给 Flyway。
 
 启动日志中依次出现 `HikariPool-1 - Start completed.`、落库自检 ①、落库自检 ②，说明数据库与演示数据正常。
 
@@ -244,6 +260,27 @@ python -m news_ingest --loop --interval-minutes 360
 | `GET` | `/news/items` | 抓取文章分页列表 |
 | `GET` | `/news/items/{id}` | 文章详情 |
 
+### 工单（`/api/tickets`、`/api/stats`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| `POST` | `/tickets` | 建单（`clientToken` 幂等 + 自动分配） |
+| `GET` | `/tickets` | 列表（状态/优先级/关键字 + 分页，按身份 scope） |
+| `GET` | `/tickets/{no}` | 详情 |
+| `POST` | `/tickets/{no}/assign` | 改派（主管/管理员） |
+| `POST` | `/tickets/{no}/accept` | 接单 |
+| `POST` | `/tickets/{no}/transfer` | 转交 |
+| `POST` | `/tickets/{no}/messages` | 回复（客服首答回填 `first_response_at`） |
+| `GET` | `/tickets/{no}/messages` | 对话列表 |
+| `POST` | `/tickets/{no}/resolve` | 标记解决（方案 ≥10 字） |
+| `POST` | `/tickets/{no}/close` | 关闭 |
+| `POST` | `/tickets/{no}/reopen` | 重开（关闭后 7 天内、限 1 次） |
+| `GET` | `/tickets/{no}/events` | 事件时间线 |
+| `POST` | `/tickets/{no}/suggest` | AI 建议，SSE：`meta`/`sources`/`delta`/`error`/`done` |
+| `GET` | `/stats/overview` | 总数、解决率、平均首响、平均解决时长、超时数 |
+
+身份暂时用 `X-User-Id` / `X-Role` / `X-Dept-Id` 三个请求头模拟（登录未落地），接 JWT 时只改 `TicketController.scope()`。
+
 ### Java BFF → Python 上游
 
 | 方法 | 路径 | 说明 |
@@ -263,7 +300,9 @@ python -m news_ingest --loop --interval-minutes 360
 
 ## 数据库
 
-MySQL 共 5 张表（`computer-biz-service/db/schema.sql`）：
+MySQL 共 11 张表（Flyway 管理：`computer-biz-service/src/main/resources/db/migration/`）。
+
+V1 是原有 5 张：
 
 | 表 | 写入方 | 形态 |
 |---|---|---|
@@ -272,6 +311,17 @@ MySQL 共 5 张表（`computer-biz-service/db/schema.sql`）：
 | `chat_session` | `ChatRecordService` | 按需创建 |
 | `chat_message` | `ChatRecordService` | 一次问答两行（user + assistant） |
 | `chat_step` | `AgentStepService` | Agent 的 thought / tool_call / tool_result 轨迹，旁路写入 |
+
+V2 是工单域 6 张：
+
+| 表 | 写入方 | 形态 |
+|---|---|---|
+| `agent` | 分配 / 接单 / 解决 | 客服档案 + `current_load`（SQL 原子加减） |
+| `ticket` | `TicketService` | 一行一单，状态就地更新，`client_token` 幂等 |
+| `ticket_message` | `TicketService.reply` | 长期多轮对话，`source` 标记是否采纳 AI 建议 |
+| `ticket_event` | `TicketService` | 状态流水，只追加不改，审计用 |
+| `kb_document` | 入库/审核 | 知识文档的业务登记（归属、发布态、来源），正文不在这里 |
+| `kb_candidate` | 解决工单时生成 | 知识候选，审核通过才转正 |
 
 Agent 轨迹写入排在单线程队列上，保证 `tool_call` 先 INSERT、`tool_result` 后 UPDATE；任何落库失败只打日志，不影响正在生成的回答。
 
@@ -287,6 +337,9 @@ cd computer-biz-service
 ./mvnw -B compile
 ./mvnw -B test          # 需要 computer_biz_test 库
 
+# 工单域的纯单元测试：不连库、不起 Spring，秒级跑完
+./mvnw -B test -Dtest='TicketStateMachineTest,TicketScopeTest,TicketPriorityTest,TicketSuggestServiceTest'
+
 # 前端：构建 + 离线回归脚本
 cd computer-biz-service/frontend
 npm run build
@@ -298,6 +351,15 @@ node tools/verify-http-errors.mjs   # 错误文案
 
 Java 侧以「真实启动 + 看日志 + Navicat」为主，`mvn test` 只覆盖少数组件；前端脚本大多数不需要后端。
 
+工单域另有三个手工验证脚本（`computer-biz-service/scripts/`）：
+
+```bash
+verify_ticket_actions.py                # 回复 / 转交 / 重开（用 UTF-8 发中文，避免 PS 5.1 乱码）
+verify-ticket-ops.ps1                   # 列表 / 时间线 / 统计
+verify-ticket-concurrency.ps1           # 并发 resolve：一个 200、一个 409
+scripts/seed-demo-tickets.sql           # 重灌演示数据（4 张单覆盖 4 个状态）
+```
+
 ## 设计要点
 
 - **HTTP 200 ≠ 成功**：Python 的 `BUSY` / `MODEL_ERROR` / `MAX_STEPS` 都是先发 `error` 事件再正常关流。Java 与前端都以「收到 `done`」作为唯一成功信号。
@@ -308,11 +370,15 @@ Java 侧以「真实启动 + 看日志 + Navicat」为主，`mvn test` 只覆盖
 
 ## 已知边界
 
-- 没有登录体系，业务用户固定为演示用户 `id=1`；不信任请求里自带的 `userId`。
+- 没有登录体系：业务用户固定为演示用户 `id=1`；工单接口暂用 `X-User-Id` / `X-Role` / `X-Dept-Id` 请求头模拟身份，**不信任请求体里的 userId**。
 - Python API 必须单 worker；LightRAG KV 尚未换成共享后端。
 - 当前只接受 `.txt` 文档（`config_data.py` 的 `supported_file_extensions`）。
 - Java 到上游的两个 HTTP 客户端尚未设置超时。
 - 用户侧没有历史会话查询接口；内部查询接口 `/internal/rag/query` 只供 Agent 的 `biz_query` 使用。
+- **工单的 AI 建议没有置信度**：上游 `tool_result` 只给 chunk 内容、不给相似度，`ai_confidence` 留空而不是编一个数。
+- **定时任务是单实例假设**：`@Scheduled` 扫 SLA 与自动关闭，多实例会重复扫，需要 ShedLock。
+- 工单号生成用 `synchronized` + `MAX(ticket_no)`，单机够用；多实例要换号段表或 Redis。
+- 知识候选（`kb_candidate`）只建了表，审核接口尚未实现。
 
 ## 相关文档
 
@@ -325,3 +391,4 @@ Java 侧以「真实启动 + 看日志 + Navicat」为主，`mvn test` 只覆盖
 | `LightRAG/docs/Agentic RAG 改造说明.md` | Agent 循环、事件协议、写操作确认 |
 | `computer-biz-service/docs/流式问答链路详解.md` | 字节流解码与前端分帧 |
 | `computer-biz-service/docs/落库设计说明.md` | 5 张表与巡检 SQL |
+| [docs/ticket-platform/00-README.md](docs/ticket-platform/00-README.md) | 工单域设计：业务规则、数据模型、接口、状态机、AI 决策点、里程碑 |

@@ -42,9 +42,9 @@ services:
       - "${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      # 只在 mysql_data 为空（首次初始化）时执行；复用仓库里唯一的建表脚本，
-      # 避免 schema 出现两份。wrapper 负责 USE 数据库，见文件内注释。
-      - ./computer-biz-service/db/schema.sql:/schema/schema.sql:ro
+      # ★ 建表已交给 Flyway（见 computer-biz-service/src/main/resources/db/migration），
+      #   所以这里不再挂 schema.sql：新卷启动时初始化脚本只建库和账号，
+      #   应用启动后由 Flyway 按版本顺序建表。
       - ./docker/mysql/init/10-schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
     healthcheck:
       # mysqladmin ping 即使遇到 Access denied 也返回 0（服务活着但拒绝连接），

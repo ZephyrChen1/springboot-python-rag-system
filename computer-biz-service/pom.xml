@@ -74,6 +74,28 @@
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>
         </dependency>
+
+        <!-- Flyway：表结构版本管理。启动时按 db/migration/V*.sql 顺序执行未跑过的脚本。
+             ★ flyway-mysql 必须单独引：Flyway 8.2 之后各数据库支持拆成了独立模块，
+               只引 flyway-core 会在启动时报 "No database found to handle jdbc:mysql"。
+             版本由 spring-boot-starter-parent 统一管理，这里不写 version。 -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+        <!-- ★ 关键：Boot 4 把各技术的**自动配置**拆成了独立模块（和上面的
+             spring-boot-starter-webclient 是同一件事）。只引 flyway-core/flyway-mysql 时，
+             FlywayAutoConfiguration 根本不在 classpath 上 —— spring.flyway.* 会静默失效：
+             启动日志里既没有 "Flyway Community Edition"，也没有 "Migrating schema"，
+             表一张都不会建，而且不报错。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-flyway</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

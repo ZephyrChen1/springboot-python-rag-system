@@ -2,6 +2,7 @@ import { Layout, Tabs, Typography } from 'antd'
 import AgentChatPage from './pages/AgentChatPage.jsx'
 import ChatPage from './pages/ChatPage.jsx'
 import NewsPage from './pages/NewsPage.jsx'
+import TicketPage from './pages/TicketPage.jsx'
 import UploadPage from './pages/UploadPage.jsx'
 
 const { Header, Content } = Layout
@@ -12,6 +13,7 @@ const { Header, Content } = Layout
 // Agent 问答和旧问答并存：旧链路是「检索 → 生成」的对照组，
 // 新链路是「规划 → 工具 → 收敛」。回滚只需要把 Agent 页签摘掉。
 const TABS = [
+  { key: 'ticket', label: '工单工作台', children: <TicketPage /> },
   { key: 'ingest', label: '文档入库', children: <UploadPage /> },
   { key: 'chat', label: '知识库问答', children: <ChatPage /> },
   { key: 'agent', label: 'Agent 问答', children: <AgentChatPage /> },
@@ -35,7 +37,7 @@ export default function App() {
 
       <Content style={{ padding: 24 }}>
         <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-          <Tabs defaultActiveKey="ingest" items={TABS} />
+          <Tabs defaultActiveKey="ticket" items={TABS} />
         </div>
       </Content>
     </Layout>

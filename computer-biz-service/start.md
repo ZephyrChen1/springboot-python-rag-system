@@ -12,8 +12,7 @@
 #   GRANT ALL PRIVILEGES ON `computer_biz_test`.* TO 'computer_biz'@'127.0.0.1';
 #   FLUSH PRIVILEGES;
 #
-# 然后建表：db/schema.sql 的全文，在 computer_biz 跑一遍、在 computer_biz_test 再跑一遍。
-# （本轮没有迁移工具，以后改表要改这个文件 + 在库上手写 ALTER）
+# 建表不用手工执行：应用启动时 Flyway 自动执行 src/main/resources/db/migration/ 下的脚本。
 #
 # 可选：不想在本机装 MySQL 时，用仓库根目录的 docker compose 起一个（宿主机 3307）：
 #   docker compose --profile mysql up -d

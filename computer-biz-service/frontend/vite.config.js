@@ -7,6 +7,12 @@ export default defineConfig({
     port: 5173,
     // 端口被占就直接报错，不要偷偷换端口 —— 否则你记的地址会失效
     strictPort: true,
+    watch: {
+      // 编辑器（和某些工具）保存时会先写一个临时目录再改名，
+      // Windows 上 Vite 的 watcher 去 watch 这个刚被删掉的临时文件会抛 EBUSY 直接退出。
+      // 忽略掉它们，比每次崩了手动重启省事。
+      ignored: ['**/.*.tmpdir/**', '**/.*.tmp'],
+    },
     proxy: {
       '/api': {
         // 用 127.0.0.1 而不是 localhost：

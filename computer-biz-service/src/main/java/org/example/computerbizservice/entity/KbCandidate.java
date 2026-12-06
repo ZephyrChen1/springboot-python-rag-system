@@ -15,7 +15,14 @@ public class KbCandidate {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 来源工单；人工提交时为 null */
     private Long ticketId;
+
+    /** TICKET=工单沉淀 / USER_SUBMIT=用户提交 */
+    private String source;
+
+    /** 提交人（人工提交时） */
+    private Long submitterId;
 
     private String title;
 

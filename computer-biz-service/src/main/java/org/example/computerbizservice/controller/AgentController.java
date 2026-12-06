@@ -2,6 +2,7 @@ package org.example.computerbizservice.controller;
 
 import lombok.RequiredArgsConstructor;
 import org.example.computerbizservice.client.RagClient;
+import org.example.computerbizservice.auth.RoleGuard;
 import org.example.computerbizservice.dto.request.rag.AgentChatReq;
 import org.example.computerbizservice.dto.request.rag.AgentConfirmReq;
 import org.example.computerbizservice.dto.response.rag.RagStageResp;
@@ -54,11 +55,15 @@ public class AgentController {
      */
     @PostMapping(value = "/agent/stage", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public RagStageResp stage(@RequestPart("file") MultipartFile file) {
+        // 暂存 = 变相入库（下一步就能让 Agent 写进知识库），和上传同一套闸门
+        RoleGuard.requireUploader();
         return ragService.stage(file);
     }
 
     @PostMapping("/agent/confirm")
     public Map<String, Object> confirm(@RequestBody AgentConfirmReq req) {
+        // 确认写操作 = 让 Agent 真的改知识库，客户不能做（否则绕过上传闸门）
+        RoleGuard.requireUploader();
         if (req == null || req.getToken() == null || req.getToken().isBlank()) {
             throw new IllegalArgumentException("token 不能为空");
         }

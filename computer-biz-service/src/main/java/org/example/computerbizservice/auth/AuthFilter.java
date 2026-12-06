@@ -38,7 +38,9 @@ public class AuthFilter extends OncePerRequestFilter {
     /** 登录接口本身不能要求 token，否则永远登不进去 */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return "/api/auth/login".equals(request.getRequestURI());
+        String uri = request.getRequestURI();
+        // 登录接口和「演示账号列表」都必须匿名可访问，否则登录页自己就被 401 挡住
+        return "/api/auth/login".equals(uri) || "/api/auth/accounts".equals(uri);
     }
 
     @Override

@@ -24,7 +24,7 @@ _END = object()
 _SEM = threading.BoundedSemaphore(max(1, config.agent_max_concurrent_runs))
 
 
-def stream_events(service, question: str, session_id: str, user_id: int = 0):
+def stream_events(service, question: str, session_id: str, user_id: int = 0, role: str = "CUSTOMER"):
     """同步生成器，逐条产出事件字典。供 FastAPI 的 StreamingResponse 使用。"""
     run_id = uuid.uuid4().hex
     ctx = ToolContext(
@@ -32,7 +32,8 @@ def stream_events(service, question: str, session_id: str, user_id: int = 0):
         session_id=session_id,
         run_id=run_id,
         lightrag=service,
-        allow_write=config.agent_allow_write_tools,
+        # ★ 双重闸门：全局开关 + 角色。客户即使能触发 confirm，也不会有写工具可用。
+        allow_write=config.agent_allow_write_tools and role.strip().upper() not in {"CUSTOMER", ""},
         require_confirm=config.agent_require_confirm,
         trace=trace.TraceWriter(run_id),
     )

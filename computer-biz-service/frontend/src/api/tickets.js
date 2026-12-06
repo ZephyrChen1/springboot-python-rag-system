@@ -44,8 +44,9 @@ export async function getMessages(identity, ticketNo) {
   return data
 }
 
-export async function getStats(identity) {
+export async function getStats(identity, days) {
   const { data } = await http.get('/stats/overview', {
+    params: days && days !== 'all' ? { days } : undefined,
     headers: identityHeaders(identity),
   })
   return data

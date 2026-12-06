@@ -200,6 +200,9 @@ public class RagClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_NDJSON)
                 .header("X-User-Id", Long.toString(userId))
+                // 角色也传下去：Python 侧据此决定“能不能用写工具”，
+                // 否则 Java 的 confirm 闸门只要被绕过一次，写操作就直达知识库
+                .header("X-Role", org.example.computerbizservice.auth.RoleGuard.currentRole())
                 .bodyValue(req)
                 .exchangeToFlux(response -> {
                     if (response.statusCode().isError()) {

@@ -12,7 +12,8 @@ import {
   suggestStream,
   transferTicket,
 } from '../api/tickets'
-import { AGENTS, STATUS_COLOR, STATUS_LABEL, formatDate, formatTime } from '../ticket/constants'
+import { STATUS_COLOR, STATUS_LABEL, formatDate, formatTime } from '../ticket/constants'
+import { listAgents } from '../api/agents'
 
 const { TextArea } = Input
 
@@ -32,6 +33,7 @@ export default function TicketDetailDrawer({ open, ticketNo, identity, onClose, 
   const [resolution, setResolution] = useState('')
   const [transferOpen, setTransferOpen] = useState(false)
   const [transferTo, setTransferTo] = useState(null)
+  const [agents, setAgents] = useState([])
   const [aiText, setAiText] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
   const [aiAdopted, setAiAdopted] = useState(false)
@@ -78,6 +80,11 @@ export default function TicketDetailDrawer({ open, ticketNo, identity, onClose, 
   const isAssignee = ticket && ticket.assigneeId === identity.userId
   const isOwner = ticket && identity.role === 'CUSTOMER'
   const canManage = identity.role === 'SUPERVISOR' || identity.role === 'ADMIN'
+
+  useEffect(() => {
+    if (!open) return
+    listAgents().then(setAgents).catch(() => setAgents([]))
+  }, [open])
 
   const startSuggest = async () => {
     if (!ticket) return
@@ -341,7 +348,12 @@ export default function TicketDetailDrawer({ open, ticketNo, identity, onClose, 
           placeholder="选择目标客服"
           value={transferTo}
           onChange={setTransferTo}
-          options={AGENTS.map((a) => ({ value: a.userId, label: `${a.name}（在办 ${a.load}）` }))}
+          options={agents
+            .filter((a) => a.userId !== ticket?.assigneeId)
+            .map((a) => ({
+              value: a.userId,
+              label: `${a.name}（${a.status === 'ONLINE' ? '在线' : a.status} · 在办 ${a.currentLoad}/${a.maxLoad}）`,
+            }))}
         />
       </Modal>
     </Drawer>

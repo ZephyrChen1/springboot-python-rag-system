@@ -32,6 +32,21 @@ public class AuthController {
     private final UserMapper userMapper;
     private final AgentMapper agentMapper;
 
+    /** 演示账号列表：登录页据此渲染，避免前端写死和数据库不同步 */
+    @GetMapping("/accounts")
+    public java.util.List<java.util.Map<String, Object>> accounts() {
+        return userMapper.selectList(Wrappers.<User>lambdaQuery()
+                        .le(User::getId, 20)
+                        .eq(User::getStatus, 1)
+                        .orderByAsc(User::getId))
+                .stream()
+                .map(u -> java.util.Map.<String, Object>of(
+                        "userId", u.getId(),
+                        "name", u.getDisplayName() == null ? u.getUsername() : u.getDisplayName(),
+                        "role", u.getRole() == null ? "CUSTOMER" : u.getRole()))
+                .toList();
+    }
+
     @PostMapping("/login")
     public Map<String, Object> login(@RequestBody Map<String, Object> body) {
         if (body.get("userId") == null) {

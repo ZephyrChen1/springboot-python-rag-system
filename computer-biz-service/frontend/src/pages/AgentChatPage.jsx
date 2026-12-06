@@ -19,7 +19,10 @@ const STICK_THRESHOLD_PX = 40
 // 与 Java multipart / Python AGENT_STAGE_MAX_BYTES 的默认值一致
 const MAX_STAGE_BYTES = 100 * 1024 * 1024
 
-export default function AgentChatPage() {
+export default function AgentChatPage({ identity }) {
+  // 暂存文件 = 变相入库（下一步就能让 Agent 写入知识库），所以对客户隐藏；
+  // 真正的闸门在服务端 RoleGuard.requireUploader()
+  const canStage = identity?.role !== 'CUSTOMER'
   const { messages, sessionId, streaming, sendMessage, stopStreaming, resetConversation, respondConfirm } =
     useAgentChat()
   const { message: toast } = AntdApp.useApp()
@@ -174,16 +177,18 @@ export default function AgentChatPage() {
 
         <div className="chat-composer__actions">
           <Space size={8} wrap>
-            <Upload
-              accept=".txt"
-              showUploadList={false}
-              beforeUpload={beforeStage}
-              disabled={streaming || staging}
-            >
-              <Button icon={<UploadOutlined />} loading={staging} disabled={streaming}>
-                上传待入库文件
-              </Button>
-            </Upload>
+            {canStage && (
+              <Upload
+                accept=".txt"
+                showUploadList={false}
+                beforeUpload={beforeStage}
+                disabled={streaming || staging}
+              >
+                <Button icon={<UploadOutlined />} loading={staging} disabled={streaming}>
+                  上传待入库文件
+                </Button>
+              </Upload>
+            )}
             {streaming ? (
               <Button danger icon={<StopOutlined />} onClick={stopStreaming}>
                 停止生成

@@ -1,0 +1,20 @@
+﻿import { chromium } from 'playwright'
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+await page.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
+await page.getByRole('button', { name: '以该身份登录' }).nth(0).click()
+await page.waitForTimeout(1500)
+await page.locator('textarea').first().fill('我想开发票，怎么申请？')
+await page.keyboard.press('Enter')
+await page.waitForTimeout(25000)
+const btn = page.getByRole('button', { name: '转人工建单' })
+console.log('fallback visible:', await btn.isVisible().catch(() => false))
+console.log('answer:', (await page.locator('.chat-list').innerText()).slice(-120))
+if (await btn.isVisible().catch(() => false)) {
+  await btn.click()
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: '提交工单' }).click()
+  await page.waitForTimeout(2500)
+  console.log('active tab:', await page.locator('.ant-tabs-tab-active').innerText())
+}
+await browser.close()

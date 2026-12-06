@@ -37,8 +37,11 @@ function readQuery() {
 export default function TicketPage({ identity }) {
   const q = readQuery()
   const isAgent = identity.role === 'AGENT'
+  // 客户看到的是「我的工单」，不是工作台：运营指标（解决率/首响/超时）是内部视角
+  const isCustomer = identity.role === 'CUSTOMER'
 
   const [mode, setMode] = useState(isAgent ? q.get('mode') ?? 'todo' : 'all')
+  const [range, setRange] = useState('all')
   const [filters, setFilters] = useState({
     status: q.get('status') ?? undefined,
     priority: q.get('priority') ?? undefined,
@@ -66,7 +69,7 @@ export default function TicketPage({ identity }) {
           priority: filters.priority,
           keyword: filters.keyword || undefined,
         }),
-        getStats(identity),
+        getStats(identity, range),
       ])
       setData(list)
       setStats(s)
@@ -75,7 +78,7 @@ export default function TicketPage({ identity }) {
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [identity, page, size, filters, mode])
+  }, [identity, page, size, filters, mode, range])
 
   useEffect(() => {
     load()
@@ -120,7 +123,8 @@ export default function TicketPage({ identity }) {
         render: (v) => <Tag color={STATUS_COLOR[v]}>{STATUS_LABEL[v] ?? v}</Tag>,
       },
       { title: '优先级', dataIndex: 'priority', width: 80 },
-      { title: '处理人', dataIndex: 'assigneeId', width: 90, render: (v) => v ?? '—' },
+      { title: '处理人', dataIndex: 'assigneeId', width: 110,
+        render: (v, row) => row.assigneeName ?? (v ? `用户 ${v}` : '—') },
       {
         title: 'SLA 截止',
         dataIndex: 'slaDeadline',
@@ -137,12 +141,22 @@ export default function TicketPage({ identity }) {
     [],
   )
 
-  const canCreate = identity.role === 'CUSTOMER'
+  const canCreate = isCustomer
 
   return (
     <div>
       <Space style={{ marginBottom: 16 }} wrap>
         <Button onClick={() => load()}>刷新</Button>
+        <Select
+          style={{ width: 120 }}
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: 'all', label: '全部时间' },
+            { value: 7, label: '最近 7 天' },
+            { value: 30, label: '最近 30 天' },
+          ]}
+        />
         {canCreate && (
           <Button type="primary" onClick={() => setCreateOpen(true)}>
             新建工单
@@ -163,11 +177,11 @@ export default function TicketPage({ identity }) {
         )}
       </Space>
 
-      {stats && (
+      {stats && !isCustomer && (
         <Row gutter={16} style={{ marginBottom: 16 }}>
           <Col span={4}>
             <Card size="small">
-              <Statistic title="工单总数" value={stats.total} />
+              <Statistic title={isCustomer ? '我的工单' : isAgent ? '我的工单数' : '工单总数'} value={stats.total} />
             </Card>
           </Col>
           <Col span={4}>

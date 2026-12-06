@@ -14,6 +14,9 @@ public class TicketResp {
     private String status;
     private String priority;
     private Long assigneeId;
+
+    /** 处理人显示名（列表一次性补，不用 N+1 查） */
+    private String assigneeName;
     private LocalDateTime slaDeadline;
 
     /** 是否超时：定时任务已标记，或当前已过截止时间且工单未结 */

@@ -1,6 +1,7 @@
 package org.example.computerbizservice.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.example.computerbizservice.auth.RoleGuard;
 import org.example.computerbizservice.entity.KbCandidate;
 import org.example.computerbizservice.exception.TicketException;
 import org.example.computerbizservice.service.KbCandidateService;
@@ -20,24 +21,40 @@ public class KbCandidateController {
     private final KbCandidateService candidateService;
 
     @GetMapping
-    public List<KbCandidate> list(@RequestParam(required = false) String status,
-                                  @RequestHeader(value = "X-User-Id", defaultValue = "1") Long userId,
-                                  @RequestHeader(value = "X-Role", defaultValue = "ADMIN") String role,
-                                  @RequestHeader(value = "X-Dept-Id", defaultValue = "1") Long deptId) {
-        requireReviewer(role);
+    public List<KbCandidate> list(@RequestParam(required = false) String status) {
+        requireReviewer(RoleGuard.currentRole());
         return candidateService.list(status);
     }
 
+    /** 我提交的资料及审核结果（含驳回原因） */
+    @GetMapping("/mine")
+    public List<KbCandidate> mine() {
+        return candidateService.mySubmissions(requireUserId());
+    }
+
+    /** 提交资料：任何登录用户都能提，但只能变成待审候选 */
+    @PostMapping
+    public KbCandidate submit(@RequestBody Map<String, Object> body) {
+        String title = body.get("title") == null ? null : String.valueOf(body.get("title"));
+        String content = body.get("content") == null ? null : String.valueOf(body.get("content"));
+        return candidateService.submit(title, content, requireUserId());
+    }
+
     @PostMapping("/{id}/review")
-    public KbCandidate review(@PathVariable Long id,
-                              @RequestBody Map<String, Object> body,
-                              @RequestHeader(value = "X-User-Id", defaultValue = "1") Long userId,
-                              @RequestHeader(value = "X-Role", defaultValue = "ADMIN") String role,
-                              @RequestHeader(value = "X-Dept-Id", defaultValue = "1") Long deptId) {
-        requireReviewer(role);
+    public KbCandidate review(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        requireReviewer(RoleGuard.currentRole());
         boolean approve = Boolean.TRUE.equals(body.get("approve"));
         String reason = body.get("reason") == null ? null : String.valueOf(body.get("reason"));
-        return candidateService.review(id, approve, reason, userId);
+        return candidateService.review(id, approve, reason, requireUserId());
+    }
+
+    /** 身份来自 token；拿不到直接 401，绝不回退成某个默认用户 */
+    private Long requireUserId() {
+        Long uid = RoleGuard.currentUserId();
+        if (uid == null) {
+            throw new TicketException(HttpStatus.UNAUTHORIZED, "未登录");
+        }
+        return uid;
     }
 
     private void requireReviewer(String role) {

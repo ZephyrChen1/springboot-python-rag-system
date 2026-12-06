@@ -1,5 +1,5 @@
 import { Button, Card, Space, Tag, Typography, message } from 'antd'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { http } from '../api/http'
 import { saveSession } from '../auth/tokenStore'
 
@@ -27,6 +27,13 @@ const ROLE_LABEL = {
 
 export default function LoginPage({ onLogin }) {
   const [loadingId, setLoadingId] = useState(null)
+  // 账号从服务端拉，避免前端写死和库里的角色不同步
+  const [accounts, setAccounts] = useState(ACCOUNTS)
+  useEffect(() => {
+    http.get('/auth/accounts').then(({ data }) => {
+      if (Array.isArray(data) && data.length) setAccounts(data)
+    }).catch(() => {})
+  }, [])
 
   const login = async (account) => {
     setLoadingId(account.userId)
@@ -56,13 +63,13 @@ export default function LoginPage({ onLogin }) {
       </Typography.Paragraph>
 
       <Space direction="vertical" style={{ width: '100%' }} size={12}>
-        {ACCOUNTS.map((a) => (
+        {accounts.map((a) => (
           <Card key={a.userId} size="small">
             <Space style={{ width: '100%', justifyContent: 'space-between' }}>
               <Space direction="vertical" size={0}>
                 <Space>
                   <Typography.Text strong>{a.name}</Typography.Text>
-                  <Tag>ID {a.userId}</Tag>
+                  <Tag>{ROLE_LABEL[a.role] ?? a.role} · ID {a.userId}</Tag>
                 </Space>
                 <Typography.Text type="secondary">{a.desc}</Typography.Text>
               </Space>

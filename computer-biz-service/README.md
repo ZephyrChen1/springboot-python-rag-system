@@ -6,6 +6,72 @@ AI 知识智能体的 **Java BFF**(Backend For Frontend) 与 React 前端。
 本模块是浏览器与 Python 上游之间的一层：对接 RAG 服务、把业务记录落进 MySQL、把上游的错误
 翻译成前端认识的形状，并提供 Agent 问答、写操作确认与抓取动态的 Web 入口。
 
+## 启动（最短路径）
+
+> 只想把界面跑起来：**第 1、2、3 步就够**。AI 相关功能（问答、AI 建议）还需要第 4 步的 Python 上游。
+
+### 0. 前置：MySQL 已有库和账号
+
+数据库 `computer_biz` 和账号 `computer_biz` 必须已存在（建库语句见下方[§ 详细配置](#详细配置mysql-建库账号启动参数)）。
+
+### 1. 设置数据库密码（只做一次）
+
+```powershell
+[Environment]::SetEnvironmentVariable('DB_PASSWORD', '你的数据库密码', 'User')
+```
+
+设完**重开终端**才生效，验证：`$env:DB_PASSWORD`。
+只在当前窗口临时用的话：`$env:DB_PASSWORD="你的数据库密码"`。
+
+### 2. 启动 Java 侧（:8080）
+
+```powershell
+cd D:\LocalGit\springboot-python-rag-system\computer-biz-service
+.\mvnw.cmd spring-boot:run
+```
+
+看到 `Started ComputerBizServiceApplication` 即成功。首次启动会用 Flyway 自动建表（V1–V6）。
+
+### 3. 启动前端（:5173）
+
+```powershell
+cd D:\LocalGit\springboot-python-rag-system\computer-biz-service\frontend
+npm install          # 第一次才需要
+npm run dev
+```
+
+浏览器打开 **http://localhost:5173** ，用登录页里的演示账号进（客户 / 客服 / 管理员）。
+
+### 4. 启动 Python 上游（:8102，AI 功能需要）
+
+```powershell
+# 向量库（只第一次/重启后需要）
+docker compose up -d qdrant
+
+# RAG 服务：必须单 worker，LightRAG 的 KV 不支持多进程
+cd D:\LocalGit\springboot-python-rag-system\LightRAG
+uvicorn rag_api.main:app --port 8102 --workers 1
+```
+
+### 端口一览
+
+| 服务 | 端口 | 起不来时先看 |
+|---|---|---|
+| 前端 Vite | 5173 | `npm run dev` 的输出 |
+| Java BFF | 8080 | `Port 8080 was already in use` → 杀残留进程 |
+| Python RAG | 8102 | 必须先起 Qdrant |
+| Qdrant | 6333 | `docker compose ps` |
+| MySQL | 3306 | 密码是否设了 `DB_PASSWORD` |
+
+### 一条命令自查环境
+
+```powershell
+Get-NetTCPConnection -LocalPort 5173,8080,8102,6333 -State Listen -ErrorAction SilentlyContinue |
+  Select-Object LocalPort, OwningProcess
+```
+
+四个端口都有进程，就是全起了。
+
 ## 架构
 
 ```
@@ -43,7 +109,7 @@ Python RAG 服务 (FastAPI + LightRAG, :8102)  ← 仓库内 ../LightRAG
 > WebFlux 在这里只用来提供 `WebClient`，它的服务端自动配置被
 > `@ConditionalOnWebApplication(REACTIVE)` 挡住了，不会生效。
 
-## 快速开始
+## 详细配置（MySQL 建库、账号、启动参数）
 
 ### 前置：MySQL 8.4
 

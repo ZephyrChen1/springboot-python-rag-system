@@ -38,6 +38,11 @@ public class KbCandidateService {
     private final KbDocumentMapper documentMapper;
     private final RagClient ragClient;
 
+    /** 提交频率：同一人 10 分钟内最多 5 次（防刷） */
+    private static final int SUBMIT_LIMIT = 5;
+    private static final long SUBMIT_WINDOW_MS = 10 * 60 * 1000L;
+    private final java.util.Map<Long, java.util.Deque<Long>> submitHistory = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 解决工单时调用：同一张单只生成一条候选 */
     @Transactional
     public void createFromTicket(Ticket ticket) {
@@ -55,11 +60,49 @@ public class KbCandidateService {
         }
         KbCandidate c = new KbCandidate();
         c.setTicketId(ticket.getId());
+        c.setSource("TICKET");
         c.setTitle(truncate(ticket.getTitle(), 200));
         c.setContent("【问题】" + ticket.getContent() + "\n\n【解决方案】" + resolution);
         c.setStatus("PENDING");
         candidateMapper.insert(c);
         log.info("生成知识候选 id={} ticket={}", c.getId(), ticket.getTicketNo());
+    }
+
+    /**
+     * 人工提交资料（客户/客服都可以）。落库为 PENDING，必须审核通过才入库。
+     *
+     * <p>为什么要走候选而不是直接上传：客户上传的东西不能直接影响检索结果，
+     * 否则一份假文档就能改写对外口径。
+     */
+    @Transactional
+    public KbCandidate submit(String title, String content, Long submitterId) {
+        if (title == null || title.isBlank()) {
+            throw TicketException.invalid("标题不能为空");
+        }
+        if (content == null || content.isBlank()) {
+            throw TicketException.invalid("内容不能为空");
+        }
+        if (content.length() > 20000) {
+            throw TicketException.invalid("内容过长（上限 20000 字）");
+        }
+        checkRateLimit(submitterId);
+        KbCandidate c = new KbCandidate();
+        c.setTitle(truncate(title.trim(), 200));
+        c.setContent(content.trim());
+        c.setSource("USER_SUBMIT");
+        c.setSubmitterId(submitterId);
+        c.setStatus("PENDING");
+        candidateMapper.insert(c);
+        log.info("用户 {} 提交知识候选 id={}", submitterId, c.getId());
+        return c;
+    }
+
+    /** 我提交的资料（含审核结果与驳回原因）——提交人自己看 */
+    public List<KbCandidate> mySubmissions(Long userId) {
+        return candidateMapper.selectList(Wrappers.<KbCandidate>lambdaQuery()
+                .eq(KbCandidate::getSubmitterId, userId)
+                .orderByDesc(KbCandidate::getId)
+                .last("LIMIT 50"));
     }
 
     public List<KbCandidate> list(String status) {
@@ -115,7 +158,9 @@ public class KbCandidateService {
 
     /** 真正写进知识库：先上传拿 job_id，再登记 kb_document（PUBLISHED） */
     private void ingest(KbCandidate c) {
-        String filename = "kb-ticket-" + c.getTicketId() + ".txt";
+        String filename = c.getTicketId() != null
+                ? "kb-ticket-" + c.getTicketId() + ".txt"
+                : "kb-candidate-" + c.getId() + ".txt";
         byte[] bytes = c.getContent().getBytes(StandardCharsets.UTF_8);
         FileUploadResp resp = ragClient.uploadText(filename, bytes);
         if (resp == null || resp.getJobId() == null || resp.getJobId().isBlank()) {
@@ -175,6 +220,20 @@ public class KbCandidateService {
         }
         log.warn("知识入库超时（60s）job={}，先标 DRAFT", jobId);
         return false;
+    }
+
+    private void checkRateLimit(Long userId) {
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> q = submitHistory.computeIfAbsent(userId, k -> new java.util.ArrayDeque<>());
+        synchronized (q) {
+            while (!q.isEmpty() && now - q.peekFirst() > SUBMIT_WINDOW_MS) {
+                q.pollFirst();
+            }
+            if (q.size() >= SUBMIT_LIMIT) {
+                throw TicketException.invalid("提交太频繁，请 10 分钟后再试");
+            }
+            q.addLast(now);
+        }
     }
 
     private static String truncate(String s, int max) {

@@ -40,6 +40,7 @@ public class TicketQueryService {
     private final TicketEventMapper eventMapper;
     private final TicketMessageMapper ticketMessageMapper;
     private final TicketSuggestLogMapper suggestLogMapper;
+    private final org.example.computerbizservice.mapper.UserMapper userMapper;
 
     public TicketPageResp list(String status, String priority, String keyword,
                                int page, int size, TicketScope scope) {
@@ -79,8 +80,18 @@ public class TicketQueryService {
                 .last("LIMIT " + safeSize + " OFFSET " + ((long) (safePage - 1) * safeSize));
         List<Ticket> records = ticketMapper.selectList(wrapper);
 
+        // 处理人姓名：一页最多 100 条，一次批量查 user，避免 N+1
+        java.util.Map<Long, String> names = new java.util.HashMap<>();
+        List<Long> assigneeIds = records.stream().map(Ticket::getAssigneeId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (!assigneeIds.isEmpty()) {
+            userMapper.selectBatchIds(assigneeIds).forEach(u ->
+                    names.put(u.getId(), u.getDisplayName() == null ? u.getUsername() : u.getDisplayName()));
+        }
+
         TicketPageResp resp = new TicketPageResp();
-        resp.setItems(records.stream().map(TicketResp::from).toList());
+        resp.setItems(records.stream().map(TicketResp::from).peek(r ->
+                r.setAssigneeName(names.get(r.getAssigneeId()))).toList());
         resp.setTotal(total);
         resp.setPage(safePage);
         resp.setSize(safeSize);
@@ -119,7 +130,15 @@ public class TicketQueryService {
      * 数据量一大就是 OOM。
      */
     public TicketStatsResp stats(TicketScope scope) {
+        return stats(scope, null);
+    }
+
+    /** days 为 null 表示全部时间 */
+    public TicketStatsResp stats(TicketScope scope, Integer days) {
         QueryWrapper<Ticket> qw = new QueryWrapper<>();
+        if (days != null && days > 0) {
+            qw.ge("created_at", java.time.LocalDateTime.now().minusDays(days));
+        }
         qw.select(
                 "COUNT(*) AS total",
                 "SUM(status IN ('RESOLVED','CLOSED')) AS resolved",

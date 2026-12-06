@@ -36,6 +36,8 @@ class AgentConfirmRequest(BaseModel):
 @router.post("/agent/chat")
 def agent_chat(body: AgentChatRequest, request: Request):
     # 身份只从 BFF 注入的请求头读取。请求体里的 user_id 一律不认。
+    # 角色由 Java 注入；直接调本服务时没有这个头，按最小权限处理
+    role = (request.headers.get("X-Role") or "CUSTOMER").upper()
     raw_user_id = request.headers.get("X-User-Id", "0")
     try:
         user_id = int(raw_user_id)
@@ -45,7 +47,7 @@ def agent_chat(body: AgentChatRequest, request: Request):
     # 关闭 agent 时不构造 LightRAG（它有自己的常驻 loop 和向量库连接），
     # runtime 会在使用 service 之前先发 AGENT_DISABLED 并返回。
     service = get_lightrag_service() if config.agent_enabled else None
-    event_dicts = runtime.stream_events(service, body.message, body.session_id, user_id)
+    event_dicts = runtime.stream_events(service, body.message, body.session_id, user_id, role)
 
     # StreamingResponse 只接受 str/bytes，事件在这里统一序列化成 NDJSON 行。
     def ndjson():

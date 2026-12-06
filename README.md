@@ -81,7 +81,7 @@ Agent 工具：`kb_search`、`kb_status`、`calculator`、`now`，按需启用 `
 - **可见性**：客户只看自己的、客服只看分配给自己的、主管看本部门、管理员全量；不可见一律 404，不泄露存在性；
 - **SLA**：P1/P2/P3 的时限走配置，`@Scheduled` 每分钟扫描超时并记 `OVERDUE` 事件；
 - **审计**：每次状态变更同事务写 `ticket_event`，只追加不改；
-- **AI 建议**：`POST /api/tickets/{no}/suggest` 走 Agent 链路，返回答案 + 引用的知识库文档名；客服采纳后写入 `ticket_message.source=AI_ACCEPTED`。
+- **AI 建议**：`POST /api/tickets/{no}/suggest` 走 Agent 链路，返回答案 + 引用的知识库文档名；客服采纳后写入 `ticket_message.source=AI_ACCEPTED`，并在统计里体现为「AI 建议次数 / 采纳率」。
 
 ### Web 页面
 
@@ -300,7 +300,7 @@ python -m news_ingest --loop --interval-minutes 360
 
 ## 数据库
 
-MySQL 共 11 张表（Flyway 管理：`computer-biz-service/src/main/resources/db/migration/`）。
+MySQL 共 12 张表（Flyway 管理：`computer-biz-service/src/main/resources/db/migration/`）。
 
 V1 是原有 5 张：
 
@@ -322,6 +322,7 @@ V2 是工单域 6 张：
 | `ticket_event` | `TicketService` | 状态流水，只追加不改，审计用 |
 | `kb_document` | 入库/审核 | 知识文档的业务登记（归属、发布态、来源），正文不在这里 |
 | `kb_candidate` | 解决工单时生成 | 知识候选，审核通过才转正 |
+| `ticket_suggest_log` | `TicketSuggestService` | 一次 AI 建议请求一行，采纳后回填 message_id |
 
 Agent 轨迹写入排在单线程队列上，保证 `tool_call` 先 INSERT、`tool_result` 后 UPDATE；任何落库失败只打日志，不影响正在生成的回答。
 
@@ -354,7 +355,7 @@ Java 侧以「真实启动 + 看日志 + Navicat」为主，`mvn test` 只覆盖
 工单域另有三个手工验证脚本（`computer-biz-service/scripts/`）：
 
 ```bash
-verify_ticket_actions.py                # 回复 / 转交 / 重开（用 UTF-8 发中文，避免 PS 5.1 乱码）
+verify-ticket-actions.py                # 回复 / 转交 / 重开（用 UTF-8 发中文，避免 PS 5.1 乱码）
 verify-ticket-ops.ps1                   # 列表 / 时间线 / 统计
 verify-ticket-concurrency.ps1           # 并发 resolve：一个 200、一个 409
 scripts/seed-demo-tickets.sql           # 重灌演示数据（4 张单覆盖 4 个状态）

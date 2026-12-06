@@ -64,6 +64,13 @@ ticket:
   # 重开次数上限
   reopen-limit: 1
 
+auth:
+  # 是否强制要求 Authorization: Bearer <token>。
+  # 生产必须 true；本地想用 X-User-Id 请求头快速试接口时可临时设 false。
+  require-token: true
+  # 签名密钥。★ 上线必须用环境变量 AUTH_SECRET 覆盖，否则谁都能自己签 token。
+  secret: ${AUTH_SECRET:dev-secret-change-me}
+
 logging:
   level:
     org.example.computerbizservice.client: DEBUG #打印DEBUG级别日志

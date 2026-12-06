@@ -7,6 +7,7 @@ import org.example.computerbizservice.entity.Ticket;
 import org.example.computerbizservice.exception.TicketException;
 import org.example.computerbizservice.mapper.TicketMapper;
 import org.example.computerbizservice.mapper.TicketMessageMapper;
+import org.example.computerbizservice.mapper.TicketSuggestLogMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,8 @@ class TicketSuggestServiceTest {
     @Mock
     private TicketMessageMapper messageMapper;
     @Mock
+    private TicketSuggestLogMapper suggestLogMapper;
+    @Mock
     private RagClient ragClient;
 
     private final ObjectMapper mapper = JsonMapper.builder().build();
@@ -51,7 +54,7 @@ class TicketSuggestServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TicketSuggestService(ticketMapper, messageMapper, ragClient, mapper);
+        service = new TicketSuggestService(ticketMapper, messageMapper, suggestLogMapper, ragClient, mapper);
     }
 
     private Ticket ticket(TicketStatus status, Long assignee) {

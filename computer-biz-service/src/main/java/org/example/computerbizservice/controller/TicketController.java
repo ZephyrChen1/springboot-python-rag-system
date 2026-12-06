@@ -1,6 +1,7 @@
 package org.example.computerbizservice.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.example.computerbizservice.auth.AuthFilter;
 import org.example.computerbizservice.dto.request.ticket.AssignTicketReq;
 import org.example.computerbizservice.dto.request.ticket.CreateTicketReq;
 import org.example.computerbizservice.dto.request.ticket.ReplyTicketReq;
@@ -16,6 +17,8 @@ import org.example.computerbizservice.service.TicketSuggestService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
 
@@ -61,6 +64,7 @@ public class TicketController {
      */
     @GetMapping
     public TicketPageResp list(@RequestParam(required = false) String status,
+                               @RequestParam(required = false) List<String> statuses,
                                @RequestParam(required = false) String priority,
                                @RequestParam(required = false) String keyword,
                                @RequestParam(defaultValue = "1") int page,
@@ -68,7 +72,8 @@ public class TicketController {
                                @RequestHeader(value = "X-User-Id", defaultValue = "2") Long userId,
                                @RequestHeader(value = "X-Role", defaultValue = "CUSTOMER") String role,
                                @RequestHeader(value = "X-Dept-Id", defaultValue = "1") Long deptId) {
-        return ticketQueryService.list(status, priority, keyword, page, size, scope(userId, role, deptId));
+        return ticketQueryService.list(status, statuses, priority, keyword, page, size,
+                scope(userId, role, deptId));
     }
 
     /** 回复：客户本人或处理人。客服首答会回填 first_response_at */
@@ -99,6 +104,16 @@ public class TicketController {
                                @RequestHeader(value = "X-Role", defaultValue = "CUSTOMER") String role,
                                @RequestHeader(value = "X-Dept-Id", defaultValue = "1") Long deptId) {
         return ticketService.transfer(ticketNo, req, scope(userId, role, deptId));
+    }
+
+    /** 取消：提问人或主管，只在新建/已分配阶段可用 */
+    @PostMapping("/{ticketNo}/cancel")
+    public TicketResp cancel(@PathVariable String ticketNo,
+                             @RequestBody TicketActionReq req,
+                             @RequestHeader(value = "X-User-Id", defaultValue = "2") Long userId,
+                             @RequestHeader(value = "X-Role", defaultValue = "CUSTOMER") String role,
+                             @RequestHeader(value = "X-Dept-Id", defaultValue = "1") Long deptId) {
+        return ticketService.cancel(ticketNo, req, scope(userId, role, deptId));
     }
 
     /** 重开：仅提问人，关闭后 7 天内、限 1 次 */
@@ -179,6 +194,17 @@ public class TicketController {
     }
 
     private TicketScope scope(Long userId, String role, Long deptId) {
+        // ① 优先用 token 里的身份（AuthFilter 已校验签名）；
+        // ② 没有 token 时退回请求头 —— 登录未全面接入前，两条路并存
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            Object tokenUser = attrs.getRequest().getAttribute(AuthFilter.ATTR_USER_ID);
+            Object tokenRole = attrs.getRequest().getAttribute(AuthFilter.ATTR_ROLE);
+            Object tokenDept = attrs.getRequest().getAttribute(AuthFilter.ATTR_DEPT_ID);
+            if (tokenUser instanceof Long u && tokenRole instanceof String r) {
+                long d = tokenDept instanceof Long dd ? dd : 1L;
+                return new TicketScope(r.toUpperCase(), u, d);
+            }
+        }
         String normalized = role == null ? TicketScope.CUSTOMER : role.trim().toUpperCase();
         return new TicketScope(normalized, userId, deptId == null ? 1L : deptId);
     }

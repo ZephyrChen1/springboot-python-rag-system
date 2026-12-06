@@ -9,9 +9,11 @@ import org.example.computerbizservice.common.TicketStateMachine.Action;
 import org.example.computerbizservice.dto.request.rag.AgentChatReq;
 import org.example.computerbizservice.entity.Ticket;
 import org.example.computerbizservice.entity.TicketMessage;
+import org.example.computerbizservice.entity.TicketSuggestLog;
 import org.example.computerbizservice.exception.TicketException;
 import org.example.computerbizservice.mapper.TicketMapper;
 import org.example.computerbizservice.mapper.TicketMessageMapper;
+import org.example.computerbizservice.mapper.TicketSuggestLogMapper;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -47,6 +49,7 @@ public class TicketSuggestService {
 
     private final TicketMapper ticketMapper;
     private final TicketMessageMapper ticketMessageMapper;
+    private final TicketSuggestLogMapper suggestLogMapper;
     private final RagClient ragClient;
     private final ObjectMapper objectMapper;
 
@@ -61,6 +64,16 @@ public class TicketSuggestService {
             throw TicketException.forbidden("只有处理人或主管可以请求 AI 建议");
         }
         TicketStateMachine.check(t.getStatus(), Action.REPLY);
+
+        // 记一次「建议请求」，作为采纳率的分母。落库失败不影响生成（旁路原则）
+        try {
+            TicketSuggestLog suggestLog = new TicketSuggestLog();
+            suggestLog.setTicketId(t.getId());
+            suggestLog.setRequesterId(scope.userId());
+            suggestLogMapper.insert(suggestLog);
+        } catch (Exception e) {
+            log.warn("AI 建议日志写入失败（不影响生成） ticket={}", ticketNo, e);
+        }
 
         AgentChatReq req = new AgentChatReq();
         req.setSessionId("ticket-" + t.getTicketNo());

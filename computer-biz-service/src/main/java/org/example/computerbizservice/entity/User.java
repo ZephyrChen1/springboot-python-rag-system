@@ -46,6 +46,9 @@ public class User {
     /** 1=正常 0=禁用，为登录预留。禁用走这个字段而不是删行 */
     private Integer status;
 
+    /** CUSTOMER/AGENT/SUPERVISOR/ADMIN。★ 只由服务端读取，绝不接受客户端传入 */
+    private String role;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

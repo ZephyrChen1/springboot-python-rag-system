@@ -26,4 +26,13 @@ public class TicketStatsResp {
 
     /** 平均解决时长（分钟），无数据时为 null */
     private Double avgResolveMinutes;
+
+    /** AI 建议请求次数（采纳率的分母） */
+    private long aiSuggested;
+
+    /** 采纳次数（客服点「采纳到回复」并发送） */
+    private long aiAccepted;
+
+    /** 采纳率 = aiAccepted / aiSuggested */
+    private double aiAcceptRate;
 }

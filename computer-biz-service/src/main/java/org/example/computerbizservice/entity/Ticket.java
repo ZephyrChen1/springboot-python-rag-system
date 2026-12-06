@@ -63,8 +63,6 @@ public class Ticket {
 
     private Integer reopenCount;
 
-    private Integer version;
-
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

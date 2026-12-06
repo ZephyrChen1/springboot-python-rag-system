@@ -14,10 +14,12 @@ import org.example.computerbizservice.dto.response.ticket.TicketStatsResp;
 import org.example.computerbizservice.entity.Ticket;
 import org.example.computerbizservice.entity.TicketEvent;
 import org.example.computerbizservice.entity.TicketMessage;
+import org.example.computerbizservice.entity.TicketSuggestLog;
 import org.example.computerbizservice.exception.TicketException;
 import org.example.computerbizservice.mapper.TicketEventMapper;
 import org.example.computerbizservice.mapper.TicketMapper;
 import org.example.computerbizservice.mapper.TicketMessageMapper;
+import org.example.computerbizservice.mapper.TicketSuggestLogMapper;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -37,15 +39,29 @@ public class TicketQueryService {
     private final TicketMapper ticketMapper;
     private final TicketEventMapper eventMapper;
     private final TicketMessageMapper ticketMessageMapper;
+    private final TicketSuggestLogMapper suggestLogMapper;
 
     public TicketPageResp list(String status, String priority, String keyword,
+                               int page, int size, TicketScope scope) {
+        return list(status, null, priority, keyword, page, size, scope);
+    }
+
+    /**
+     * 带多状态的列表。
+     *
+     * <p>为什么需要：客服的“待办”是 ASSIGNED + PROCESSING 两种状态，
+     * 单值 status 表达不了；前端传 statuses=ASSIGNED&statuses=PROCESSING。
+     */
+    public TicketPageResp list(String status, List<String> statuses, String priority, String keyword,
                                int page, int size, TicketScope scope) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 1);
 
         LambdaQueryWrapper<Ticket> wrapper = Wrappers.lambdaQuery();
         scope.apply(wrapper);
-        if (hasText(status)) {
+        if (statuses != null && !statuses.isEmpty()) {
+            wrapper.in(Ticket::getStatus, statuses.stream().map(st -> parseStatus(st)).toList());
+        } else if (hasText(status)) {
             wrapper.eq(Ticket::getStatus, parseStatus(status));
         }
         if (hasText(priority)) {
@@ -124,6 +140,29 @@ public class TicketQueryService {
         resp.setAvgResolveMinutes(doubleOf(row.get("avg_resolve")));
         resp.setResolveRate(resp.getTotal() == 0 ? 0.0
                 : Math.round(resp.getResolved() * 10000.0 / resp.getTotal()) / 10000.0);
+
+        // AI 建议：先取可见工单 id，再统计（演示规模够用；
+        // 数据量大时应改成 join + 权限视图，而不是 IN 一长串 id）
+        LambdaQueryWrapper<Ticket> idWrapper = Wrappers.lambdaQuery();
+        scope.apply(idWrapper);
+        idWrapper.select(Ticket::getId).last("LIMIT 5000");
+        List<Long> visibleIds = ticketMapper.selectObjs(idWrapper).stream()
+                .map(o -> ((Number) o).longValue())
+                .toList();
+
+        long suggested = 0;
+        long accepted = 0;
+        if (!visibleIds.isEmpty()) {
+            suggested = suggestLogMapper.selectCount(Wrappers.<TicketSuggestLog>lambdaQuery()
+                    .in(TicketSuggestLog::getTicketId, visibleIds));
+            accepted = suggestLogMapper.selectCount(Wrappers.<TicketSuggestLog>lambdaQuery()
+                    .in(TicketSuggestLog::getTicketId, visibleIds)
+                    .isNotNull(TicketSuggestLog::getAdoptedMessageId));
+        }
+        resp.setAiSuggested(suggested);
+        resp.setAiAccepted(accepted);
+        resp.setAiAcceptRate(suggested == 0 ? 0.0
+                : Math.round(accepted * 10000.0 / suggested) / 10000.0);
         return resp;
     }
 

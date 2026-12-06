@@ -5,9 +5,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.computerbizservice.common.enums.TicketStatus;
 import org.example.computerbizservice.entity.Ticket;
-import org.example.computerbizservice.entity.TicketEvent;
-import org.example.computerbizservice.mapper.TicketEventMapper;
 import org.example.computerbizservice.mapper.TicketMapper;
+import org.example.computerbizservice.service.TicketService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,7 +30,7 @@ public class SlaScanJob {
     private static final int BATCH = 200;
 
     private final TicketMapper ticketMapper;
-    private final TicketEventMapper eventMapper;
+    private final TicketService ticketService;
 
     @Scheduled(fixedDelayString = "${ticket.sla-scan-interval:60000}")
     @Transactional
@@ -49,22 +48,10 @@ public class SlaScanJob {
 
         int marked = 0;
         for (Ticket t : overdue) {
-            int rows = ticketMapper.update(null, Wrappers.<Ticket>lambdaUpdate()
-                    .eq(Ticket::getId, t.getId())
-                    .eq(Ticket::getOverdueFlag, 0)
-                    .set(Ticket::getOverdueFlag, 1));
-            if (rows == 0) {
-                continue; // 别人先标了，不重复记事件
+            // ★ 状态/标记变更统一走 Service，Job 只负责“捞数据 + 调度”
+            if (ticketService.markOverdue(t.getId())) {
+                marked++;
             }
-            TicketEvent e = new TicketEvent();
-            e.setTicketId(t.getId());
-            e.setFromStatus(t.getStatus().getCode());
-            e.setToStatus(t.getStatus().getCode());
-            e.setAction("OVERDUE");
-            e.setOperatorRole("SYSTEM");
-            e.setReason("超过 SLA：" + t.getSlaDeadline());
-            eventMapper.insert(e);
-            marked++;
         }
         log.info("SLA 扫描：待处理 {} 条，本次标记超时 {} 条", overdue.size(), marked);
     }

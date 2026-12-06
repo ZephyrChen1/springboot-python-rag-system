@@ -14,6 +14,7 @@ import org.example.computerbizservice.dto.response.rag.TaskQueryResp;
 import org.example.computerbizservice.dto.request.rag.AiChatReq;
 import org.example.computerbizservice.exception.RagApiException;
 
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.MediaType;
@@ -62,6 +63,30 @@ public class RagClient {
                 .body(body.build()) //发给FastAPI
                 .retrieve() //等待获取响应
                 .body(FileUploadResp.class); //接收FastAPI返回
+    }
+
+    /**
+     * 用文本直接入库（知识候选转正时用）。
+     *
+     * <p>为什么不用 {@link #upload}：那个方法收 {@code MultipartFile}，只适合浏览器上传；
+     * 这里是服务端自己拼的内容，用 {@code ByteArrayResource} 更直接，也不用造临时文件。
+     */
+    public FileUploadResp uploadText(String filename, byte[] bytes) {
+        MultipartBodyBuilder body = new MultipartBodyBuilder();
+        body.part("file", new ByteArrayResource(bytes) {
+                    @Override
+                    public String getFilename() {
+                        return filename;
+                    }
+                })
+                .contentType(MediaType.TEXT_PLAIN);
+
+        return ragRestClient.post()
+                .uri(UPLOAD_PATH)
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(body.build())
+                .retrieve()
+                .body(FileUploadResp.class);
     }
 
     /**

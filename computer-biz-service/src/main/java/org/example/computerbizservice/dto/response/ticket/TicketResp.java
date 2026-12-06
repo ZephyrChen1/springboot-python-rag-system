@@ -15,6 +15,9 @@ public class TicketResp {
     private String priority;
     private Long assigneeId;
     private LocalDateTime slaDeadline;
+
+    /** 是否超时：定时任务已标记，或当前已过截止时间且工单未结 */
+    private boolean overdue;
     private LocalDateTime createdAt;
     private LocalDateTime resolvedAt;
     private String resolution;
@@ -30,6 +33,18 @@ public class TicketResp {
         r.createdAt = t.getCreatedAt();
         r.resolvedAt = t.getResolvedAt();
         r.resolution = t.getResolution();
+        r.overdue = isOverdue(t);
         return r;
+    }
+
+    private static boolean isOverdue(Ticket t) {
+        if (t.getOverdueFlag() != null && t.getOverdueFlag() == 1) {
+            return true;
+        }
+        if (t.getSlaDeadline() == null) {
+            return false;
+        }
+        boolean open = t.getStatus() != null && t.getStatus().name().matches("NEW|ASSIGNED|PROCESSING");
+        return open && t.getSlaDeadline().isBefore(LocalDateTime.now());
     }
 }

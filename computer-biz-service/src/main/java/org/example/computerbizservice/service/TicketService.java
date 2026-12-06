@@ -18,11 +18,14 @@ import org.example.computerbizservice.entity.Agent;
 import org.example.computerbizservice.entity.Ticket;
 import org.example.computerbizservice.entity.TicketEvent;
 import org.example.computerbizservice.entity.TicketMessage;
+import org.example.computerbizservice.entity.TicketSuggestLog;
 import org.example.computerbizservice.exception.TicketException;
 import org.example.computerbizservice.mapper.AgentMapper;
 import org.example.computerbizservice.mapper.TicketEventMapper;
 import org.example.computerbizservice.mapper.TicketMapper;
 import org.example.computerbizservice.mapper.TicketMessageMapper;
+import org.example.computerbizservice.mapper.TicketSuggestLogMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +55,8 @@ public class TicketService {
     private final AgentMapper agentMapper;
     private final TicketEventMapper eventMapper;
     private final TicketMessageMapper ticketMessageMapper;
+    private final TicketSuggestLogMapper suggestLogMapper;
+    private final KbCandidateService kbCandidateService;
     private final TicketProperties properties;
 
     // ------------------------------------------------------------------ 建单
@@ -84,8 +89,26 @@ public class TicketService {
         t.setSlaDeadline(LocalDateTime.now().plus(dueOf(priority)));
         t.setOverdueFlag(0);
         t.setReopenCount(0);
-        t.setVersion(0);
-        ticketMapper.insert(t);
+        // 单号由 synchronized + MAX 生成，单实例内不冲突；多实例或极端并发下会撞唯一键。
+        // 撞了就重新取号重试（最多 3 次）；如果是 clientToken 撞了，说明同一次提交已在别处成功，返回原单。
+        for (int attempt = 0; ; attempt++) {
+            try {
+                ticketMapper.insert(t);
+                break;
+            } catch (DuplicateKeyException e) {
+                if (!isBlank(req.getClientToken())) {
+                    Ticket exist = ticketMapper.selectOne(Wrappers.<Ticket>lambdaQuery()
+                            .eq(Ticket::getClientToken, req.getClientToken()));
+                    if (exist != null) {
+                        return TicketResp.from(exist);
+                    }
+                }
+                if (attempt >= 2) {
+                    throw new TicketException(HttpStatus.CONFLICT, "工单号冲突，请重试");
+                }
+                t.setTicketNo(nextTicketNo());
+            }
+        }
 
         recordEvent(t.getId(), null, TicketStatus.NEW, "CREATE", scope.userId(), scope.role(), null);
         tryAutoAssign(t);
@@ -187,6 +210,8 @@ public class TicketService {
         }
         recordEvent(t.getId(), TicketStatus.PROCESSING, TicketStatus.RESOLVED, "RESOLVE",
                 scope.userId(), scope.role(), null);
+        // 解决即沉淀：生成待审知识候选（同一事务；候选生成失败会让解决一起回滚，属于刻意选择）
+        kbCandidateService.createFromTicket(ticketMapper.selectById(t.getId()));
         return TicketResp.from(ticketMapper.selectById(t.getId()));
     }
 
@@ -246,6 +271,11 @@ public class TicketService {
 
         // 回读一次：createdAt 是数据库 DEFAULT 填的，不重查响应里会是 null
         TicketMessage saved = ticketMessageMapper.selectById(m.getId());
+
+        // 客服采纳了 AI 建议：把最近一次未被采纳的建议标记上，采纳率才算得出来
+        if ("AI_ACCEPTED".equals(m.getSource())) {
+            markLatestSuggestAdopted(t.getId(), saved.getId());
+        }
 
         // 客服首次回复：只写一次（WHERE first_response_at IS NULL），并发下不会互相覆盖
         if (assignee) {
@@ -350,6 +380,66 @@ public class TicketService {
         return TicketResp.from(ticketMapper.selectById(t.getId()));
     }
 
+    // ------------------------------------------------------------------ 取消
+
+    /** 取消：建单后、接单前可以撤，记原因，取消也走 CLOSED 终态 */
+    @Transactional
+    public TicketResp cancel(String ticketNo, TicketActionReq req, TicketScope scope) {
+        Ticket t = requireTicket(ticketNo);
+        boolean owner = scope.userId().equals(t.getCustomerId());
+        if (!owner && !scope.isSupervisorOrAdmin()) {
+            throw TicketException.forbidden("无权取消该工单");
+        }
+        TicketStateMachine.check(t.getStatus(), Action.CANCEL);
+        if (req == null || isBlank(req.getReason())) {
+            throw TicketException.invalid("取消必须写原因");
+        }
+
+        int rows = ticketMapper.update(null, Wrappers.<Ticket>lambdaUpdate()
+                .eq(Ticket::getId, t.getId())
+                .in(Ticket::getStatus, TicketStatus.NEW, TicketStatus.ASSIGNED)
+                .set(Ticket::getStatus, TicketStatus.CLOSED)
+                .set(Ticket::getClosedAt, LocalDateTime.now())
+                .set(Ticket::getResolution, req.getReason().trim()));
+        if (rows == 0) {
+            throw TicketException.conflict(ticketNo);
+        }
+        if (t.getAssigneeId() != null) {
+            Agent agent = findByUserId(t.getAssigneeId());
+            if (agent != null) {
+                agentMapper.addLoad(agent.getId(), -1);
+            }
+        }
+        recordEvent(t.getId(), t.getStatus(), TicketStatus.CLOSED, "CANCEL",
+                scope.userId(), scope.role(), req.getReason());
+        return TicketResp.from(ticketMapper.selectById(t.getId()));
+    }
+
+    // ------------------------------------------------------------------ 系统动作
+
+    /**
+     * 标记超时。给定时任务用，不做用户权限判断（它没有"操作人"）。
+     *
+     * <p>抽到这里是为了守住"所有状态/标记变更都经过 TicketService"这条线 ——
+     * 之前 SlaScanJob 直接调 Mapper，破了这个例。
+     *
+     * @return 是否本次真的标记了（false = 已经被别的实例标过）
+     */
+    @Transactional
+    public boolean markOverdue(Long ticketId) {
+        int rows = ticketMapper.update(null, Wrappers.<Ticket>lambdaUpdate()
+                .eq(Ticket::getId, ticketId)
+                .eq(Ticket::getOverdueFlag, 0)
+                .set(Ticket::getOverdueFlag, 1));
+        if (rows == 0) {
+            return false;
+        }
+        Ticket t = ticketMapper.selectById(ticketId);
+        recordEvent(ticketId, t.getStatus(), t.getStatus(), "OVERDUE", null, "SYSTEM",
+                "超过 SLA：" + t.getSlaDeadline());
+        return true;
+    }
+
     // ------------------------------------------------------------------ 查询
 
     public TicketResp detail(String ticketNo, TicketScope scope) {
@@ -395,6 +485,26 @@ public class TicketService {
         }
         agentMapper.addLoad(agent.getId(), 1);
         recordEvent(t.getId(), TicketStatus.NEW, TicketStatus.ASSIGNED, "ASSIGN", null, "SYSTEM", "自动分配");
+    }
+
+    private void markLatestSuggestAdopted(Long ticketId, Long messageId) {
+        try {
+            TicketSuggestLog latest = suggestLogMapper.selectOne(Wrappers.<TicketSuggestLog>lambdaQuery()
+                    .eq(TicketSuggestLog::getTicketId, ticketId)
+                    .isNull(TicketSuggestLog::getAdoptedMessageId)
+                    .orderByDesc(TicketSuggestLog::getId)
+                    .last("LIMIT 1"));
+            if (latest == null) {
+                return;
+            }
+            suggestLogMapper.update(null, Wrappers.<TicketSuggestLog>lambdaUpdate()
+                    .eq(TicketSuggestLog::getId, latest.getId())
+                    .isNull(TicketSuggestLog::getAdoptedMessageId)
+                    .set(TicketSuggestLog::getAdoptedMessageId, messageId)
+                    .set(TicketSuggestLog::getAdoptedAt, LocalDateTime.now()));
+        } catch (Exception e) {
+            log.warn("AI 建议采纳回填失败（不影响回复） ticketId={}", ticketId, e);
+        }
     }
 
     private void recordEvent(Long ticketId, TicketStatus from, TicketStatus to, String action,

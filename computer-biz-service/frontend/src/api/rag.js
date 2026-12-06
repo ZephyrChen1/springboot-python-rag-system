@@ -1,3 +1,4 @@
+import { authHeader } from '../auth/tokenStore'
 import { API_PREFIX, canceledError, extractDetail, toHttpError, http } from './http.js'
 
 /**
@@ -290,6 +291,7 @@ export async function chatStream(req, { signal, onDelta } = {}) {
     res = await fetch(CHAT_PATH, {
       method: 'POST',
       headers: {
+        ...authHeader(),
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         // 让任何一层中间代理都别缓冲这个响应，

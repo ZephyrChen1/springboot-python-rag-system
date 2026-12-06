@@ -1,0 +1,15 @@
+﻿import { chromium } from 'playwright'
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+await page.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
+await page.waitForTimeout(800)
+await page.screenshot({ path: 'shot-login.png' })
+await page.getByRole('button', { name: '以该身份登录' }).nth(2).click()
+await page.waitForTimeout(2500)
+await page.screenshot({ path: 'shot-after-login.png' })
+console.log('tabs:', await page.locator('.ant-tabs-tab').allInnerTexts())
+console.log('errors:', errors.slice(0, 3))
+await browser.close()

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { authHeader, clearSession } from '../auth/tokenStore'
 
 /**
  * 所有请求的公共前缀。只有一处定义 —— 因为 SSE 问答那条路走的是 fetch，
@@ -15,6 +16,20 @@ export const API_PREFIX = '/api'
 export const http = axios.create({
   baseURL: API_PREFIX,
   timeout: 15000,
+})
+
+/**
+ * 每个请求自动带上 token。
+ *
+ * 放在拦截器里而不是每个 api 文件里：14 个接口都要带，漏一个就是 401。
+ * 登录接口本身没有 token，authHeader() 返回空对象，不会多带东西。
+ */
+http.interceptors.request.use((config) => {
+  const auth = authHeader()
+  if (auth.Authorization) {
+    config.headers.Authorization = auth.Authorization
+  }
+  return config
 })
 
 /**
@@ -129,6 +144,13 @@ http.interceptors.response.use(
     if (axios.isCancel?.(error) || error.code === 'ERR_CANCELED') {
       error.isCanceled = true
       return Promise.reject(error)
+    }
+
+    // ② 401：token 过期或无效 —— 清掉登录态并通知外层（App 收到后回登录页）。
+    //    不在这里直接跳转，是因为 api 层不该知道路由；用事件解耦。
+    if (error.response?.status === 401) {
+      clearSession()
+      window.dispatchEvent(new Event('dsh:unauthorized'))
     }
 
     // ② error.response 在断网 / 超时 / 被 abort 时是 undefined，必须用可选链，

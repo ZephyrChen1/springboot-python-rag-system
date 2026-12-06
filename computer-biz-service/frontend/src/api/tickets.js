@@ -1,4 +1,5 @@
 import { http } from './http'
+import { authHeader } from '../auth/tokenStore'
 
 /**
  * 工单接口封装。
@@ -110,6 +111,7 @@ export async function suggestStream(identity, ticketNo, { onDelta, onMeta, onErr
     method: 'POST',
     headers: {
       ...identityHeaders(identity),
+      ...authHeader(),
       Accept: 'text/event-stream',
     },
     signal,

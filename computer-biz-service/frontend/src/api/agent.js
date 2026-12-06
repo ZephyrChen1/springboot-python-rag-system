@@ -1,3 +1,4 @@
+import { authHeader } from '../auth/tokenStore'
 import { API_PREFIX, canceledError, http, toHttpError } from './http.js'
 import { createSseParser, readErrorBody, strayDetail } from './rag.js'
 
@@ -31,6 +32,7 @@ export async function agentChatStream(req, { signal, onEvent } = {}) {
     res = await fetch(AGENT_CHAT_PATH, {
       method: 'POST',
       headers: {
+        ...authHeader(),
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         // 防中间代理把流缓冲成「全部生成完再一次性吐出来」
